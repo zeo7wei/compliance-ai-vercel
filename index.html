@@ -766,7 +766,10 @@
               
               for (const img of selectedImgs) {
                 try {
-                  // 通过代理调用千问API
+                  // 通过代理调用千问API（增加超时处理）
+                  const controller = new AbortController();
+                  const timeoutId = setTimeout(() => controller.abort(), 60000); // 60秒超时
+                  
                   const response = await fetch(PROXY_API_URL, {
                     method: 'POST',
                     headers: {
@@ -775,12 +778,19 @@
                     body: JSON.stringify({
                       image: img.data,
                       text: '请识别图片中的所有文字内容，直接输出识别到的文字，不要添加任何解释。'
-                    })
+                    }),
+                    signal: controller.signal
                   });
+                  
+                  clearTimeout(timeoutId);
 
                   if (!response.ok) {
                     const errorText = await response.text();
                     console.error('代理API错误:', errorText);
+                    
+                    if (response.status === 504) {
+                      throw new Error('API响应超时，图片可能太大或网络较慢');
+                    }
                     throw new Error(`API请求失败 (${response.status})`);
                   }
 
@@ -802,6 +812,11 @@
                   
                 } catch (imgError) {
                   console.error(`处理图片 ${img.name} 失败:`, imgError);
+                  
+                  if (imgError.name === 'AbortError') {
+                    console.error('请求超时');
+                  }
+                  
                   failCount++;
                 }
               }
