@@ -898,6 +898,16 @@
               });
 
               const data = await response.json();
+              
+              // 检查API返回数据
+              if (!data.candidates || data.candidates.length === 0) {
+                throw new Error('API没有返回有效结果');
+              }
+              
+              if (!data.candidates[0].content || !data.candidates[0].content.parts) {
+                throw new Error('API返回数据格式异常');
+              }
+              
               const text = data.candidates[0].content.parts[0].text;
               const jsonMatch = text.match(/\{[\s\S]*\}/);
               const result = jsonMatch ? JSON.parse(jsonMatch[0]) : { issues: [], warnings: [] };
@@ -913,7 +923,8 @@
                 }
               });
             } catch (error) {
-              alert('扫描失败：' + error.message);
+              console.error('扫描错误详情:', error);
+              alert('扫描失败：' + error.message + '\n\n请检查：\n1. Gemini API密钥是否有效\n2. 是否有网络连接\n3. 浏览器控制台(F12)查看详细错误');
             }
             setLoading(false);
           };
