@@ -856,29 +856,19 @@
                     embeddedImages = await extractImagesFromExcel(file);
                     
                     if (embeddedImages.length > 0) {
-                      const imgCount = embeddedImages.length;
-                      allText += `\n\n=== 检测到 ${imgCount} 张嵌入图片，正在识别文字... ===\n`;
-                      console.log(`开始OCR识别 ${imgCount} 张图片`);
+                      allText += `\n\n=== 检测到 ${embeddedImages.length} 张嵌入图片，正在识别文字... ===\n`;
                       
                       // OCR识别每张图片
                       for (let i = 0; i < embeddedImages.length; i++) {
                         try {
-                          console.log(`正在识别图片 ${i + 1}/${imgCount}...`);
-                          allText += `\n【图片 ${i + 1}/${imgCount} - OCR识别中...】\n`;
-                          
+                          allText += `\n【图片 ${i + 1} - OCR识别中...】\n`;
                           const ocrText = await ocrImageData(embeddedImages[i]);
                           allText += ocrText + '\n';
-                          
-                          console.log(`图片 ${i + 1} 识别成功`);
                         } catch (ocrError) {
                           console.error(`图片 ${i + 1} OCR失败:`, ocrError);
-                          allText += `[图片 ${i + 1} 识别失败: ${ocrError.message}]\n`;
+                          allText += `[图片 ${i + 1} 识别失败]\n`;
                         }
                       }
-                      
-                      console.log(`OCR识别完成: 总共 ${imgCount} 张图片`);
-                    } else {
-                      console.log('未检测到嵌入图片');
                     }
                   } catch (imgError) {
                     console.warn('提取嵌入图片失败:', imgError);
@@ -962,43 +952,17 @@
               });
               
               if (!response.ok) {
-                const errorText = await response.text();
-                console.error('OCR API错误:', errorText);
-                throw new Error(`OCR请求失败 (${response.status})`);
+                throw new Error('OCR请求失败');
               }
               
               const data = await response.json();
-              console.log('OCR API返回:', data);
               
-              // 详细检查返回数据
-              if (!data.output) {
-                throw new Error('API返回缺少output字段');
+              if (data.output && data.output.choices && data.output.choices.length > 0) {
+                return data.output.choices[0].message.content[0].text;
               }
               
-              if (!data.output.choices || data.output.choices.length === 0) {
-                throw new Error('API未返回识别结果');
-              }
-              
-              const choice = data.output.choices[0];
-              if (!choice.message || !choice.message.content) {
-                throw new Error('API返回格式异常');
-              }
-              
-              // content可能是数组或字符串
-              const content = choice.message.content;
-              if (Array.isArray(content)) {
-                if (content.length === 0 || !content[0].text) {
-                  throw new Error('识别结果为空');
-                }
-                return content[0].text;
-              } else if (typeof content === 'string') {
-                return content;
-              } else {
-                throw new Error('无法解析识别结果');
-              }
-              
+              throw new Error('OCR返回结果为空');
             } catch (error) {
-              console.error('OCR完整错误:', error);
               throw new Error('OCR识别失败: ' + error.message);
             }
           };
