@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>美妆广告合规 AI 助理</title>
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -769,14 +771,235 @@
             if (files.length === 0) return;
 
             for (const file of files) {
-              const text = await file.text();
-              setUploadedTextFiles(prev => [...prev, {
-                id: Date.now() + Math.random(),
-                name: file.name,
-                type: file.name.split('.').pop(),
-                uploadTime: new Date().toLocaleString('zh-CN')
-              }]);
-              setTextInput(prev => prev + '\n\n【' + file.name + '】\n' + text);
+              try {
+                // 检查文件大小
+                const fileSizeMB = (file.size / (1024 * 1024)).toFixed(2);
+                if (file.size > 50 * 1024 * 1024) {
+                  if (!confirm(`文件 ${file.name} 大小为 ${fileSizeMB}MB，可能需要较长时间处理。\n如果文件中有嵌入图片，还需要额外的OCR识别时间。\n是否继续？`)) {
+                    continue;
+                  }
+                }
+                
+                // 显示处理提示
+                const fileName = file.name;
+                const fileExt = fileName.split('.').pop().toLowerCase();
+                
+                let processingMsg = `正在处理文件 ${fileName} (${fileSizeMB}MB)`;
+                if (fileExt === 'xlsx' || fileExt === 'xls') {
+                  processingMsg += '\n将自动提取文字和图片中的文字...';
+                }
+                
+                if (file.size > 5 * 1024 * 1024) {
+                  alert(processingMsg);
+                }
+                
+                let extractedText = '';
+                
+                // 根据文件类型处理
+                if (fileExt === 'xlsx' || fileExt === 'xls') {
+                  // Excel文件：使用SheetJS转换 + 提取图片OCR
+                  extractedText = await convertExcelToText(file);
+                } else if (fileExt === 'csv') {
+                  // CSV文件：直接读取
+                  extractedText = await file.text();
+                } else {
+                  // 其他文本文件：直接读取
+                  extractedText = await file.text();
+                }
+                
+                // 添加到文件列表
+                setUploadedTextFiles(prev => [...prev, {
+                  id: Date.now() + Math.random(),
+                  name: fileName,
+                  type: fileExt,
+                  uploadTime: new Date().toLocaleString('zh-CN'),
+                  wordCount: extractedText.split(/[\n,，、\s]+/).filter(w => w.trim()).length
+                }]);
+                
+                // 添加到文本输入框
+                setTextInput(prev => prev + '\n\n【' + fileName + '】\n' + extractedText);
+                
+                // 成功提示
+                if (file.size > 5 * 1024 * 1024) {
+                  alert(`✓ 文件 ${fileName} 处理完成！`);
+                }
+                
+              } catch (error) {
+                console.error(`处理文件 ${file.name} 失败:`, error);
+                alert(`文件 ${file.name} 处理失败: ${error.message}`);
+              }
+            }
+          };
+          
+          // Excel转文本函数（包含图片OCR）
+          const convertExcelToText = async (file) => {
+            return new Promise(async (resolve, reject) => {
+              const reader = new FileReader();
+              
+              reader.onload = async (e) => {
+                try {
+                  const data = new Uint8Array(e.target.result);
+                  const workbook = XLSX.read(data, { type: 'array', cellStyles: true });
+                  
+                  let allText = '';
+                  let embeddedImages = [];
+                  
+                  // 遍历所有工作表提取文字
+                  workbook.SheetNames.forEach((sheetName) => {
+                    const worksheet = workbook.Sheets[sheetName];
+                    const csv = XLSX.utils.sheet_to_csv(worksheet);
+                    allText += `\n=== ${sheetName} ===\n${csv}\n`;
+                  });
+                  
+                  // 尝试提取嵌入的图片（从原始文件）
+                  try {
+                    embeddedImages = await extractImagesFromExcel(file);
+                    
+                    if (embeddedImages.length > 0) {
+                      const imgCount = embeddedImages.length;
+                      allText += `\n\n=== 检测到 ${imgCount} 张嵌入图片，正在识别文字... ===\n`;
+                      console.log(`开始OCR识别 ${imgCount} 张图片`);
+                      
+                      // OCR识别每张图片
+                      for (let i = 0; i < embeddedImages.length; i++) {
+                        try {
+                          console.log(`正在识别图片 ${i + 1}/${imgCount}...`);
+                          allText += `\n【图片 ${i + 1}/${imgCount} - OCR识别中...】\n`;
+                          
+                          const ocrText = await ocrImageData(embeddedImages[i]);
+                          allText += ocrText + '\n';
+                          
+                          console.log(`图片 ${i + 1} 识别成功`);
+                        } catch (ocrError) {
+                          console.error(`图片 ${i + 1} OCR失败:`, ocrError);
+                          allText += `[图片 ${i + 1} 识别失败: ${ocrError.message}]\n`;
+                        }
+                      }
+                      
+                      console.log(`OCR识别完成: 总共 ${imgCount} 张图片`);
+                    } else {
+                      console.log('未检测到嵌入图片');
+                    }
+                  } catch (imgError) {
+                    console.warn('提取嵌入图片失败:', imgError);
+                    allText += '\n[注意：无法提取嵌入图片，如有图片请单独上传]\n';
+                  }
+                  
+                  resolve(allText);
+                } catch (error) {
+                  reject(new Error('Excel文件解析失败: ' + error.message));
+                }
+              };
+              
+              reader.onerror = () => reject(new Error('文件读取失败'));
+              reader.readAsArrayBuffer(file);
+            });
+          };
+          
+          // 从Excel提取嵌入图片
+          const extractImagesFromExcel = async (file) => {
+            return new Promise((resolve, reject) => {
+              const JSZip = window.JSZip || null;
+              if (!JSZip) {
+                // 如果没有JSZip库，返回空数组
+                resolve([]);
+                return;
+              }
+              
+              const reader = new FileReader();
+              reader.onload = async (e) => {
+                try {
+                  const zip = await JSZip.loadAsync(e.target.result);
+                  const images = [];
+                  
+                  // Excel图片通常在 xl/media/ 文件夹
+                  const mediaFolder = zip.folder('xl/media');
+                  if (mediaFolder) {
+                    const files = Object.keys(zip.files).filter(name => name.startsWith('xl/media/'));
+                    
+                    for (const fileName of files) {
+                      const file = zip.files[fileName];
+                      if (!file.dir) {
+                        const blob = await file.async('blob');
+                        const dataUrl = await blobToDataURL(blob);
+                        images.push(dataUrl);
+                      }
+                    }
+                  }
+                  
+                  resolve(images);
+                } catch (error) {
+                  console.error('提取图片失败:', error);
+                  resolve([]);
+                }
+              };
+              reader.onerror = () => resolve([]);
+              reader.readAsArrayBuffer(file);
+            });
+          };
+          
+          // Blob转DataURL
+          const blobToDataURL = (blob) => {
+            return new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = reject;
+              reader.readAsDataURL(blob);
+            });
+          };
+          
+          // OCR识别图片数据
+          const ocrImageData = async (imageDataUrl) => {
+            // 使用千问API进行OCR
+            try {
+              const response = await fetch(PROXY_API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  image: imageDataUrl,
+                  text: '请识别图片中的所有文字内容，直接输出识别到的文字，不要添加任何解释。'
+                })
+              });
+              
+              if (!response.ok) {
+                const errorText = await response.text();
+                console.error('OCR API错误:', errorText);
+                throw new Error(`OCR请求失败 (${response.status})`);
+              }
+              
+              const data = await response.json();
+              console.log('OCR API返回:', data);
+              
+              // 详细检查返回数据
+              if (!data.output) {
+                throw new Error('API返回缺少output字段');
+              }
+              
+              if (!data.output.choices || data.output.choices.length === 0) {
+                throw new Error('API未返回识别结果');
+              }
+              
+              const choice = data.output.choices[0];
+              if (!choice.message || !choice.message.content) {
+                throw new Error('API返回格式异常');
+              }
+              
+              // content可能是数组或字符串
+              const content = choice.message.content;
+              if (Array.isArray(content)) {
+                if (content.length === 0 || !content[0].text) {
+                  throw new Error('识别结果为空');
+                }
+                return content[0].text;
+              } else if (typeof content === 'string') {
+                return content;
+              } else {
+                throw new Error('无法解析识别结果');
+              }
+              
+            } catch (error) {
+              console.error('OCR完整错误:', error);
+              throw new Error('OCR识别失败: ' + error.message);
             }
           };
 
