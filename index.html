@@ -1362,9 +1362,41 @@ ${textInput}
                       <>
                         <div className="divider"></div>
 
-                        <div className="section">
-                          <h2 className="section-title">扫描结果</h2>
-                          <p className="section-subtitle">扫描时间：{scanResults.scanTime}</p>
+                        <div className="section" style={{position: 'relative'}}>
+                          <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
+                            <div>
+                              <h2 className="section-title">扫描结果</h2>
+                              <p className="section-subtitle">扫描时间：{scanResults.scanTime}</p>
+                            </div>
+                            <button 
+                              className="btn btn-secondary"
+                              onClick={() => {
+                                if (confirm('确定清除扫描结果？')) {
+                                  setScanResults(null);
+                                }
+                              }}
+                              style={{
+                                padding: '10px 20px',
+                                fontSize: '14px',
+                                background: '#fff',
+                                color: '#666',
+                                border: '1px solid #ddd',
+                                borderRadius: '8px',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.target.style.background = '#f5f5f5';
+                                e.target.style.borderColor = '#999';
+                              }}
+                              onMouseLeave={(e) => {
+                                e.target.style.background = '#fff';
+                                e.target.style.borderColor = '#ddd';
+                              }}
+                            >
+                              🗑️ 清除结果
+                            </button>
+                          </div>
 
                           {scanResults.stats && (
                             <div className="alert">
